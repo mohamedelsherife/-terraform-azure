@@ -1,0 +1,85 @@
+# .github/workflows/terraform.yml
+name: Terraform CI/CD
+
+on:
+  pull_request:
+    branches: [ main ]
+    paths:
+      - '**.tf'
+  push:
+    branches: [ main ]
+    paths:
+      - '**.tf'
+
+permissions:                     # ← fix: allow commenting on PR
+  contents: read
+  pull-requests: write
+  issues: write
+
+env:
+  ARM_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+  ARM_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}   # ← fix: missing in lab
+  ARM_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+  TF_VAR_admin_password: ${{ secrets.VM_PASSWORD }}       # ← fix: VM password
+
+jobs:
+  terraform-plan:
+    name: 'Terraform Plan'
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.6.0'
+          terraform_wrapper: false          # ← fix: clean output for tee
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Validate            # ← fix: added
+        run: terraform validate
+
+      - name: Terraform Plan
+        shell: bash
+        run: terraform plan -no-color -input=false | tee plan.txt   # ← fix: create plan.txt
+
+      - name: Comment Plan on PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const plan = fs.readFileSync('plan.txt', 'utf8');
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: `## Terraform Plan\n\`\`\`\n${plan}\n\`\`\``
+            });
+
+  terraform-apply:
+    name: 'Terraform Apply'
+    runs-on: ubuntu-latest
+    # ← fix: removed "needs: terraform-plan" (plan is skipped on push → apply would be skipped too)
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: production
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.6.0'
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Terraform Apply
+        run: terraform apply -auto-approve -input=false
