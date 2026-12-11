@@ -1,0 +1,5 @@
+echo "# Terraform state files" > .gitignore
+echo "*.tfstate" >> .gitignore
+echo "*.tfstate.*" >> .gitignore
+echo "crash.log" >> .gitignore
+echo "terraform.tfvars" >> .gitignore
